@@ -9,6 +9,25 @@ subprojects {
     group = rootProject.maven_group
     version = rootProject.mod_version
 
+    tasks.withType(Jar).matching { it.name in ['jar', 'sourcesJar', 'javadocJar'] }.configureEach {
+        from(rootProject.file('LICENSE'))
+    }
+
+    plugins.withId('maven-publish') {
+        publishing {
+            publications.withType(MavenPublication).configureEach {
+                pom {
+                    licenses {
+                        license {
+                            name = 'Apache License, Version 2.0'
+                            url = 'https://www.apache.org/licenses/LICENSE-2.0'
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (project.hasProperty('custom_build_dir')) {
         layout.buildDirectory.set(file("${project.custom_build_dir}/${project.name}"))
     }

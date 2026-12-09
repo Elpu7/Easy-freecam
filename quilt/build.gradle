@@ -109,9 +109,6 @@ java {
 
 jar {
     archiveFileName = "${rootProject.archives_base_name}-${project.version}-quilt.jar"
-    from(rootProject.file('LICENSE.txt')) {
-        rename { "${it}_${rootProject.archives_base_name}" }
-    }
 }
 
 tasks.named('runClient').configure {

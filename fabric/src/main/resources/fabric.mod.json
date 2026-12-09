@@ -10,7 +10,7 @@
     "issues": "https://github.com/Elpu7/easy-freecam/issues",
     "sources": "https://github.com/Elpu7/easy-freecam"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "icon": "assets/easy-freecam/icon.png",
   "environment": "client",
   "entrypoints": {

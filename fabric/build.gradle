@@ -97,9 +97,6 @@ java {
 
 jar {
     archiveFileName = "${rootProject.archives_base_name}-${project.version}-fabric.jar"
-    from(rootProject.file('LICENSE.txt')) {
-        rename { "${it}_${rootProject.archives_base_name}" }
-    }
 }
 
 publishing {
