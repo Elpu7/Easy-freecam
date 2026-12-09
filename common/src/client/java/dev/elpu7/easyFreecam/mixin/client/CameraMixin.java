@@ -26,8 +26,8 @@ public abstract class CameraMixin {
         method = "update",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/client/Camera;calculateFov(F)F",
-            shift = At.Shift.BEFORE
+            target = "Lnet/minecraft/client/Camera;alignWithEntity(F)V",
+            shift = At.Shift.AFTER
         )
     )
     private void easyFreecam$positionCamera(DeltaTracker deltaTracker, CallbackInfo ci) {

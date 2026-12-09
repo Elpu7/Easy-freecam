@@ -8,7 +8,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.Input;
@@ -262,7 +261,7 @@ public final class FreecamController {
 
     public static void handleMouseLook(double deltaX, double deltaY) {
         yaw += (float)deltaX * LOOK_MULTIPLIER;
-        pitch = Mth.clamp(pitch + (float)deltaY * LOOK_MULTIPLIER, -90.0F, 90.0F);
+        pitch = Math.clamp(pitch + (float)deltaY * LOOK_MULTIPLIER, -90.0F, 90.0F);
     }
 
     public static void clearPlayerInput(LocalPlayer player) {
@@ -291,7 +290,7 @@ public final class FreecamController {
         }
 
         if (steps != 0) {
-            speedMultiplier = Mth.clamp(
+            speedMultiplier = Math.clamp(
                 speedMultiplier * Math.pow(SPEED_MULTIPLIER_STEP, steps),
                 MIN_SPEED_MULTIPLIER,
                 MAX_SPEED_MULTIPLIER

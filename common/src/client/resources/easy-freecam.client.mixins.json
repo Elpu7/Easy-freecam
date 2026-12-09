@@ -10,6 +10,7 @@
     "EntityMixin",
     "EntityRenderDispatcherMixin",
     "GameRendererMixin",
+    "LevelExtractorMixin",
     "LivingEntityMixin",
     "MinecraftMixin",
     "MouseHandlerMixin",

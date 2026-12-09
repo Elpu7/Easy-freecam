@@ -4,23 +4,10 @@ plugins {
 }
 
 def selectedMcProfile = providers.gradleProperty('mc_profile').orNull
-if (selectedMcProfile != null) {
-    if (selectedMcProfile != 'mc26_3') {
-        throw new GradleException('The current Easy Freecam sources require Elib for Minecraft 26.3; use an earlier release to build older Minecraft versions.')
-    }
-    def profileFile = rootProject.file("gradle/version-profiles/${selectedMcProfile}.properties")
-    if (!profileFile.exists()) {
-        throw new GradleException("Unknown mc_profile '${selectedMcProfile}'")
-    }
-
-    def profileProperties = new Properties()
-    profileFile.withInputStream { profileProperties.load(it) }
-    profileProperties.each { key, value ->
-        ext.set(key.toString(), value.toString())
-    }
+def currentMcProfile = 'mc' + project.minecraft_version.replace('.', '_')
+if (selectedMcProfile != null && selectedMcProfile != currentMcProfile) {
+    throw new GradleException("The current Easy Freecam sources target Minecraft ${project.minecraft_version}; use an earlier release to build older Minecraft versions.")
 }
-
-version = project.mod_version
 
 base {
     archivesName = rootProject.archives_base_name
