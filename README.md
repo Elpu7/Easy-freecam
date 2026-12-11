@@ -8,6 +8,10 @@ It gives you a smooth free camera that can move around the world with normal mov
   <img alt="Quilt supported" height="56" src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/supported/quilt_vector.svg">
 </p>
 
+<p align="center">
+  <a href="https://github.com/Elpu7/Easy-freecam/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Elpu7/Easy-freecam/actions/workflows/ci.yml/badge.svg"></a>
+</p>
+
 ## Features
 
 - Smooth spectator-style freecam with a configurable keybind
