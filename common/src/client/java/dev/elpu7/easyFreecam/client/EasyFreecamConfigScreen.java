@@ -1,13 +1,12 @@
 package dev.elpu7.easyFreecam.client;
 
 import dev.elpu7.elib.client.ElibConfigNotifications;
-
-import dev.elpu7.elib.client.gui.ConfigWidgets;
 import dev.elpu7.elib.client.gui.DoubleSliderWidget;
-import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.layouts.GridLayout;
 import net.minecraft.client.gui.layouts.LinearLayout;
@@ -29,6 +28,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
     private static final double MAX_SPRINT_MULTIPLIER = 8.0D;
 
     private final EasyFreecamConfig config;
+    private boolean dirty;
     private final List<Runnable> resetters = new ArrayList<>();
 
     public EasyFreecamConfigScreen(Screen lastScreen, Options options) {
@@ -79,7 +79,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
                 "tooltip.easy-freecam.smooth_camera_movement",
                 () -> config.smoothCameraMovement,
                 value -> config.smoothCameraMovement = value
-            ).createButton(options)
+            )
         );
         rows.addChild(
             createBooleanOption(
@@ -87,7 +87,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
                 "tooltip.easy-freecam.adjust_speed_with_mouse_wheel",
                 () -> config.adjustSpeedWithMouseWheel,
                 value -> config.adjustSpeedWithMouseWheel = value
-            ).createButton(options)
+            )
         );
         rows.addChild(
             createBooleanOption(
@@ -95,7 +95,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
                 "tooltip.easy-freecam.show_hand",
                 () -> config.showHand,
                 value -> config.showHand = value
-            ).createButton(options)
+            )
         );
         rows.addChild(
             createBooleanOption(
@@ -103,7 +103,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
                 "tooltip.easy-freecam.show_player",
                 () -> config.showPlayer,
                 value -> config.showPlayer = value
-            ).createButton(options)
+            )
         );
         rows.addChild(
             createBooleanOption(
@@ -111,7 +111,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
                 "tooltip.easy-freecam.disable_on_damage",
                 () -> config.disableOnDamage,
                 value -> config.disableOnDamage = value
-            ).createButton(options)
+            )
         );
         rows.addChild(
             createBooleanOption(
@@ -119,7 +119,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
                 "tooltip.easy-freecam.allow_food",
                 () -> config.allowFood,
                 value -> config.allowFood = value
-            ).createButton(options)
+            )
         );
         rows.addChild(
             createBooleanOption(
@@ -127,7 +127,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
                 "tooltip.easy-freecam.allow_drinks",
                 () -> config.allowDrinks,
                 value -> config.allowDrinks = value
-            ).createButton(options)
+            )
         );
         rows.addChild(
             createBooleanOption(
@@ -135,7 +135,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
                 "tooltip.easy-freecam.allow_elytra_rockets",
                 () -> config.allowElytraRockets,
                 value -> config.allowElytraRockets = value
-            ).createButton(options)
+            )
         );
         rows.addChild(
             createBooleanOption(
@@ -143,7 +143,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
                 "tooltip.easy-freecam.allow_inventory_actions",
                 () -> config.allowInventoryActions,
                 value -> config.allowInventoryActions = value
-            ).createButton(options)
+            )
         );
 
         layout.addToContents(
@@ -173,7 +173,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
 
     @Override
     public void removed() {
-        if (!EasyFreecamConfigManager.save()) {
+        if (dirty && !EasyFreecamConfigManager.save()) {
             Minecraft client = Minecraft.getInstance();
             if (client.player != null) {
                 client.player.sendOverlayMessage(Component.translatable("message.easy-freecam.config_save_failed"));
@@ -184,6 +184,7 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
 
     private void resetToDefaults() {
         config.resetToDefaults();
+        dirty = true;
         resetters.forEach(Runnable::run);
         ElibConfigNotifications.reset();
     }
@@ -211,25 +212,31 @@ public final class EasyFreecamConfigScreen extends OptionsSubScreen {
                 .append(": ")
                 .append(Component.literal(String.format(Locale.ROOT, "%.1f", value))),
             value -> tooltip,
-            consumer
+            value -> {
+                consumer.accept(value);
+                dirty = true;
+            }
         );
         resetters.add(() -> slider.syncFromValue(currentValue.getAsDouble()));
         return slider;
     }
 
-    private OptionInstance<Boolean> createBooleanOption(
+    private CycleButton<Boolean> createBooleanOption(
         String key,
         String tooltipKey,
         BooleanSupplier currentValue,
         java.util.function.Consumer<Boolean> consumer
     ) {
-        OptionInstance<Boolean> option = ConfigWidgets.booleanOption(
-            key,
-            tooltipKey,
-            currentValue,
-            consumer
-        );
-        resetters.add(() -> option.set(currentValue.getAsBoolean()));
-        return option;
+        CycleButton<Boolean> button = CycleButton.booleanBuilder(
+            Component.translatable("screen.elib.on"),
+            Component.translatable("screen.elib.off"),
+            currentValue.getAsBoolean()
+        ).withTooltip(OptionInstance.cachedConstantTooltip(Component.translatable(tooltipKey)))
+            .create(Component.translatable(key), (widget, value) -> {
+                consumer.accept(value);
+                dirty = true;
+            });
+        resetters.add(() -> button.setValue(currentValue.getAsBoolean()));
+        return button;
     }
 }

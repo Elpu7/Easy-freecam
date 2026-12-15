@@ -14,7 +14,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -22,9 +21,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(net.minecraft.client.multiplayer.MultiPlayerGameMode.class)
 public abstract class MultiPlayerGameModeMixin {
-    @Unique
-    private static final int OFFHAND_SWAP_BUTTON = 40;
-
     @Shadow
     public abstract void stopDestroyBlock();
 
@@ -62,7 +58,9 @@ public abstract class MultiPlayerGameModeMixin {
     @Inject(method = "useItemOn", at = @At("HEAD"), cancellable = true)
     private void easyFreecam$preventUsingBlockWhileFreecamIsActive(LocalPlayer player, InteractionHand hand, BlockHitResult hitResult, CallbackInfoReturnable<InteractionResult> cir) {
         if (FreecamController.isEnabled()) {
-            cir.setReturnValue(FreecamController.isSafeItemUse(player, hand) ? InteractionResult.PASS : InteractionResult.FAIL);
+            // Skip the block interaction, but let Minecraft try the item and then the other hand.
+            // The useItem hook below still enforces the per-item permissions.
+            cir.setReturnValue(InteractionResult.PASS);
         }
     }
 
@@ -98,8 +96,7 @@ public abstract class MultiPlayerGameModeMixin {
     ) {
         if (FreecamController.isEnabled()
             && !FreecamController.shouldAllowInventoryActions()
-            && (input == ContainerInput.THROW
-                || input == ContainerInput.SWAP && mouseButton == OFFHAND_SWAP_BUTTON)) {
+            && FreecamController.isDropOrOffhandSwap(input, slotId, mouseButton)) {
             ci.cancel();
         }
     }

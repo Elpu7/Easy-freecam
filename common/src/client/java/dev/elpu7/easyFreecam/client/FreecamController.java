@@ -11,6 +11,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemUseAnimation;
@@ -20,6 +22,7 @@ import net.minecraft.world.phys.Vec3;
 import com.mojang.blaze3d.platform.InputConstants;
 
 public final class FreecamController {
+    private static final int OFFHAND_SWAP_BUTTON = 40;
     private static final float LOOK_MULTIPLIER = 0.15F;
     private static final double MIN_SPEED_MULTIPLIER = 0.25D;
     private static final double MAX_SPEED_MULTIPLIER = 8.0D;
@@ -370,6 +373,12 @@ public final class FreecamController {
 
     public static boolean shouldAllowInventoryActions() {
         return EasyFreecamConfigManager.getConfig().allowInventoryActions;
+    }
+
+    public static boolean isDropOrOffhandSwap(ContainerInput input, int slotId, int mouseButton) {
+        return input == ContainerInput.THROW
+            || (input == ContainerInput.PICKUP && slotId == AbstractContainerMenu.SLOT_CLICKED_OUTSIDE)
+            || (input == ContainerInput.SWAP && mouseButton == OFFHAND_SWAP_BUTTON);
     }
 
     public static boolean isSafeItemUse(Player player, InteractionHand hand) {

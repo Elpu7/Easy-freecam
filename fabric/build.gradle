@@ -26,12 +26,15 @@ sourceSets {
             file('src/main/resources')
         ]
     }
+    test {
+        java.srcDirs += rootProject.file('common/src/test/java')
+    }
 }
 
 loom {
     runs {
         client {
-            runDir '../../run/fabric'
+            runDir rootProject.file('run/fabric').absolutePath
         }
     }
 
@@ -66,22 +69,27 @@ dependencies {
     compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") {
         transitive = false
     }
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.14.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.2'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }
 
 processResources {
-    inputs.property 'version', project.version
-    inputs.property 'minecraft_dependency', project.minecraft_dependency
-    inputs.property 'loader_dependency', project.loader_dependency
-    inputs.property 'elib_version', project.elib_version
+    def replacements = [
+        version: project.version,
+        minecraft_dependency: project.minecraft_dependency,
+        loader_dependency: project.loader_dependency,
+        elib_version: project.elib_version
+    ]
+    inputs.properties replacements
     filteringCharset = 'UTF-8'
 
     filesMatching('fabric.mod.json') {
-        expand(
-            version: project.version,
-            minecraft_dependency: project.minecraft_dependency,
-            loader_dependency: project.loader_dependency,
-            elib_version: project.elib_version
-        )
+        expand replacements
     }
 }
 
