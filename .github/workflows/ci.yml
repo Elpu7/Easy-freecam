@@ -16,14 +16,19 @@ concurrency:
 
 jobs:
   build:
-    name: Build Easy Freecam
+    name: Build and test Easy Freecam
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      fabric_jar: ${{ steps.fabric_jar.outputs.artifact-id }}
+      quilt_jar: ${{ steps.quilt_jar.outputs.artifact-id }}
+      neoforge_jar: ${{ steps.neoforge_jar.outputs.artifact-id }}
     defaults:
       run:
         shell: bash
     steps:
       - name: Check out repository
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -49,21 +54,26 @@ jobs:
             sed -n "s/^$1=//p" gradle.properties | tr -d '\r'
           }
 
-          minecraft_version=$(read_property minecraft_version)
-          mod_version=$(read_property mod_version)
-          archive_base_name=$(read_property archives_base_name)
-          gradle_version=$(./gradlew --version | awk '$1 == "Gradle" && NF == 2 { print $2 }')
-
-          for field in minecraft_version mod_version archive_base_name gradle_version; do
-            value=${!field}
+          write_metadata() {
+            local field=$1 value=$2
             if [[ ! "$value" =~ ^[[:alnum:].+_-]+$ ]]; then
               echo "::error::Missing or invalid build metadata for $field"
               exit 1
             fi
             printf '%s=%s\n' "$field" "$value" >> "$GITHUB_OUTPUT"
-          done
+          }
 
-      - name: Build all loaders
+          minecraft_version=$(read_property minecraft_version)
+          mod_version=$(read_property mod_version)
+          archive_base_name=$(read_property archives_base_name)
+          gradle_version=$(./gradlew --version | awk '$1 == "Gradle" && NF == 2 { print $2 }')
+
+          write_metadata minecraft_version "$minecraft_version"
+          write_metadata mod_version "$mod_version"
+          write_metadata archive_base_name "$archive_base_name"
+          write_metadata gradle_version "$gradle_version"
+
+      - name: Build all loaders and run tests
         id: build
         run: ./gradlew build --no-daemon --stacktrace
 
@@ -72,6 +82,7 @@ jobs:
         run: python3 .github/scripts/validate_jars.py --report "$RUNNER_TEMP/jar-validation.md"
 
       - name: Upload Fabric JAR
+        id: fabric_jar
         if: ${{ !cancelled() && steps.jars.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -82,6 +93,7 @@ jobs:
           compression-level: 0
 
       - name: Upload Quilt JAR
+        id: quilt_jar
         if: ${{ !cancelled() && steps.jars.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -92,6 +104,7 @@ jobs:
           compression-level: 0
 
       - name: Upload NeoForge JAR
+        id: neoforge_jar
         if: ${{ !cancelled() && steps.jars.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -112,12 +125,29 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload JaCoCo coverage reports
+        if: ${{ !cancelled() && hashFiles('fabric/build/reports/jacoco/test/jacocoTestReport.xml', 'fabric/build/reports/jacoco/test/html/index.html') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: easy-freecam-coverage-${{ github.sha }}
+          path: |
+            fabric/build/reports/jacoco/test/jacocoTestReport.xml
+            fabric/build/reports/jacoco/test/html/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Run Python tests
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        id: python
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
       - name: Write build summary
         if: ${{ always() }}
         env:
           JOB_RESULT: ${{ job.status }}
           JAR_RESULT: ${{ steps.jars.outcome || 'skipped' }}
           BUILD_RESULT: ${{ steps.build.outcome || 'skipped' }}
+          PYTHON_RESULT: ${{ steps.python.outcome || 'skipped' }}
           MINECRAFT_VERSION: ${{ steps.metadata.outputs.minecraft_version || 'Unavailable' }}
           MOD_VERSION: ${{ steps.metadata.outputs.mod_version || 'Unavailable' }}
           JAVA_VERSION: ${{ steps.java.outputs.version || 'Unavailable' }}
@@ -132,12 +162,14 @@ jobs:
             printf '| Job result | %s |\n' "$JOB_RESULT"
             printf '| Build result | %s |\n' "$BUILD_RESULT"
             python3 .github/scripts/summarize_tests.py || summary_result=$?
+            printf '| Python tests | %s |\n' "$PYTHON_RESULT"
+            python3 .github/scripts/summarize_coverage.py fabric/build/reports/jacoco/test/jacocoTestReport.xml || summary_result=$?
             printf '| JAR validation | %s |\n' "$JAR_RESULT"
             printf '| Minecraft version (Fabric/Quilt build) | %s |\n' "$MINECRAFT_VERSION"
             printf '| Mod version | %s |\n' "$MOD_VERSION"
             printf '| Java version | %s |\n' "$JAVA_VERSION"
             printf '| Gradle version | %s |\n' "$GRADLE_VERSION"
-            printf '| Commit SHA | `%s` |\n' "$GITHUB_SHA"
+            printf "| Commit SHA | \`%s\` |\n" "$GITHUB_SHA"
             if [[ -f "$RUNNER_TEMP/jar-validation.md" ]]; then
               echo
               cat "$RUNNER_TEMP/jar-validation.md"
@@ -169,4 +201,43 @@ jobs:
             printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check
             tar -xzf "$archive" actionlint
           )
-          "$tool_dir/actionlint" -color
+          shellcheck_path=$(command -v shellcheck)
+          "$tool_dir/actionlint" -color -shellcheck "$shellcheck_path"
+
+  attest:
+    name: Attest validated CI JARs
+    needs: [build, actionlint]
+    if: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the validated CI JARs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.fabric_jar }},${{ needs.build.outputs.quilt_jar }},${{ needs.build.outputs.neoforge_jar }}
+          path: ${{ runner.temp }}/easy-freecam-ci
+          merge-multiple: true
+
+      - name: Check that the three loader JARs are present
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for loader in fabric quilt neoforge; do
+            jars=("$RUNNER_TEMP/easy-freecam-ci/"*-"$loader".jar)
+            if (( ${#jars[@]} != 1 )); then
+              echo "::error::Expected one validated JAR for $loader"
+              exit 1
+            fi
+          done
+
+      - name: Generate CI provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/easy-freecam-ci/*-fabric.jar
+            ${{ runner.temp }}/easy-freecam-ci/*-quilt.jar
+            ${{ runner.temp }}/easy-freecam-ci/*-neoforge.jar
