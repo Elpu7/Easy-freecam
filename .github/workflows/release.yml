@@ -1,0 +1,184 @@
+name: Modrinth Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview or publish
+        type: choice
+        options:
+          - preview
+          - publish
+        default: preview
+        required: true
+      fabric:
+        description: Include Fabric
+        type: boolean
+        default: false
+      neoforge:
+        description: Include NeoForge
+        type: boolean
+        default: false
+      quilt:
+        description: Include Quilt
+        type: boolean
+        default: false
+      minecraft_version:
+        description: Minecraft version
+        type: string
+        required: true
+      release_type:
+        description: Release type
+        type: choice
+        options:
+          - release
+          - beta
+          - alpha
+        default: release
+        required: true
+      changelog:
+        description: Changelog for Modrinth
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  RELEASE_MODE: ${{ inputs.mode }}
+  RELEASE_FABRIC: ${{ inputs.fabric }}
+  RELEASE_NEOFORGE: ${{ inputs.neoforge }}
+  RELEASE_QUILT: ${{ inputs.quilt }}
+  RELEASE_MINECRAFT: ${{ inputs.minecraft_version }}
+  RELEASE_CHANNEL: ${{ inputs.release_type }}
+  RELEASE_CHANGELOG: ${{ inputs.changelog }}
+
+jobs:
+  prepare:
+    name: Build and verify release preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      artifact_id: ${{ steps.bundle.outputs.artifact-id }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out dispatched commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check release inputs
+        run: python3 .github/scripts/release_modrinth.py check
+
+      - name: Test release automation
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
+      - name: Set up Eclipse Temurin 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle and validate the Wrapper
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+          add-job-summary: never
+
+      - name: Build all loaders and run tests
+        run: ./gradlew build --no-daemon --stacktrace
+
+      - name: Validate selected JARs and write release preview
+        run: python3 .github/scripts/release_modrinth.py prepare --bundle "$RUNNER_TEMP/easy-freecam-release"
+
+      - name: Store the validated release bundle
+        if: ${{ inputs.mode == 'publish' }}
+        id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: easy-freecam-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/easy-freecam-release/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  attest:
+    name: Attest validated Modrinth JARs
+    needs: prepare
+    if: ${{ inputs.mode == 'publish' && github.repository == 'Elpu7/Easy-freecam' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the validated release bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: ${{ runner.temp }}/easy-freecam-release
+          merge-multiple: true
+
+      - name: Generate Modrinth release provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/easy-freecam-release/*.jar
+
+  publish:
+    name: Publish Easy Freecam to Modrinth
+    needs: [prepare, attest]
+    if: ${{ inputs.mode == 'publish' && github.repository == 'Elpu7/Easy-freecam' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read
+    environment: modrinth
+    concurrency:
+      group: easy-freecam-modrinth-publish
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out dispatched commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download the validated release bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: ${{ runner.temp }}/easy-freecam-release
+          merge-multiple: true
+
+      - name: Verify the provenance of each release JAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          jars=("$RUNNER_TEMP/easy-freecam-release/"*.jar)
+          if (( ${#jars[@]} == 0 )); then
+            echo '::error::The release bundle has no JARs to verify'
+            exit 1
+          fi
+          for jar in "${jars[@]}"; do
+            gh attestation verify "$jar" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-digest "$GITHUB_SHA" \
+              --source-ref "$GITHUB_REF"
+          done
+
+      - name: Recheck and publish selected loaders
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: python3 .github/scripts/release_modrinth.py publish --bundle "$RUNNER_TEMP/easy-freecam-release"
