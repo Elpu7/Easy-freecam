@@ -1,6 +1,7 @@
 plugins {
     id 'net.fabricmc.fabric-loom' version "${loom_version}"
     id 'maven-publish'
+    id 'jacoco'
 }
 
 def selectedMcProfile = providers.gradleProperty('mc_profile').orNull
@@ -61,10 +62,10 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
-    def localElib = rootProject.file("../Elib/fabric/build/libs/elib-${project.elib_version}-fabric.jar")
+    def localElib = rootProject.file("../Elib/fabric/build/libs/elib-${rootProject.elibBuildVersion}-fabric.jar")
     implementation localElib.exists()
         ? files(localElib)
-        : "dev.elpu7:elib-fabric:${project.elib_version}"
+        : "dev.elpu7:elib-fabric:${rootProject.elibBuildVersion}"
 
     compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") {
         transitive = false
@@ -74,8 +75,24 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.2'
 }
 
+jacoco {
+    toolVersion = '0.8.16'
+}
+
 tasks.named('test') {
     useJUnitPlatform()
+    finalizedBy tasks.named('jacocoTestReport')
+    jacoco {
+        includes = ['dev.elpu7.easyFreecam.*']
+    }
+}
+
+tasks.named('jacocoTestReport') {
+    // The main source set contains Fabric and the shared common sources.
+    reports {
+        html.required = true
+        xml.required = true
+    }
 }
 
 processResources {

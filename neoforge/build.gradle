@@ -31,10 +31,10 @@ repositories {
 }
 
 dependencies {
-    def localElib = rootProject.file("../Elib/neoforge/build/libs/elib-${project.elib_version}-neoforge.jar")
+    def localElib = rootProject.file("../Elib/neoforge/build/libs/elib-${rootProject.elibBuildVersion}-neoforge.jar")
     implementation localElib.exists()
         ? files(localElib)
-        : "dev.elpu7:elib-neoforge:${project.elib_version}"
+        : "dev.elpu7:elib-neoforge:${rootProject.elibBuildVersion}"
 }
 
 neoForge {
