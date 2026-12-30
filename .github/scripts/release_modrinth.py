@@ -79,8 +79,9 @@ class Release:
             raise ValueError("Select a release, beta or alpha channel")
         if not re.fullmatch(r"[a-f0-9]{40}", env["GITHUB_SHA"]):
             raise ValueError("Invalid source commit SHA")
+        changelog = env["RELEASE_CHANGELOG"].replace("\r\n", "\n")
         return cls(mode, env["GITHUB_SHA"], properties["mod_version"], env["RELEASE_MINECRAFT"],
-                   env["RELEASE_CHANNEL"], env["RELEASE_CHANGELOG"].replace("\r\n", "\n"),
+                   env["RELEASE_CHANNEL"], changelog if changelog.strip() else "",
                    properties["archives_base_name"], loaders)
 
     def filename(self, loader):
@@ -219,7 +220,7 @@ def matching_file(release, target, version):
         if key == "dependencies":
             matches = dependency_keys(version[key]) == dependency_keys(value)
         elif key == "changelog":
-            matches = (version[key] or "").replace("\r\n", "\n") == value
+            matches = not value or (version[key] or "").replace("\r\n", "\n") == value
         else:
             matches = version[key] == value
         if not matches:
@@ -385,7 +386,7 @@ def summary(release, targets, errors, phase):
              f"- **Minecraft version** {release.minecraft}", f"- **Release type** {release.channel}",
              f"- **Selected loaders** {', '.join(release.loaders)}", "",
              "### Changelog", ""]
-    lines.extend(["    " + line for line in release.changelog.splitlines()] or ["(empty)"])
+    lines.extend(["    " + line for line in release.changelog.splitlines()] or ["Managed manually in Modrinth."])
     lines.extend(["", "| Loader | JAR | Declared Minecraft range | SHA-256 | Elib Maven | Modrinth dependencies | Result |",
                   "| --- | --- | --- | --- | --- | --- | --- |"])
     blocked = errors or any(target.errors for target in targets)
