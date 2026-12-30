@@ -8,10 +8,11 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemUseAnimation;
@@ -21,7 +22,10 @@ import net.minecraft.world.phys.Vec3;
 import com.mojang.blaze3d.platform.InputConstants;
 
 public final class FreecamController {
+    private static final int OFFHAND_SWAP_BUTTON = 40;
     private static final float LOOK_MULTIPLIER = 0.15F;
+    // Keep the movement of a player with vanilla flight abilities as the baseline.
+    private static final double BASE_CAMERA_SPEED = 0.05F;
     private static final double MIN_SPEED_MULTIPLIER = 0.25D;
     private static final double MAX_SPEED_MULTIPLIER = 8.0D;
     private static final double SPEED_MULTIPLIER_STEP = 1.25D;
@@ -83,17 +87,23 @@ public final class FreecamController {
             return;
         }
 
-        if (client.player == null || client.level == null) {
+        if (client.player == null || client.level == null || client.gameMode == null) {
             clearState(client, false);
             return;
         }
 
-        if (client.player.isDeadOrDying()) {
+        if (!canUsePlayerCamera(client)) {
             disableImmediately(client);
             return;
         }
 
         boolean sprintKeyDown = client.options.keySprint.isDown();
+        if (!canControlCamera(client)) {
+            previousPosition = position;
+            cameraVelocity = Vec3.ZERO;
+            sprintKeyWasDown = sprintKeyDown;
+            return;
+        }
         if (sprintKeyDown && !sprintKeyWasDown) {
             sprintToggled = !sprintToggled;
         }
@@ -111,7 +121,7 @@ public final class FreecamController {
     }
 
     private static void enable(Minecraft client) {
-        if (client.player == null || client.level == null) {
+        if (!canUsePlayerCamera(client) || !canControlCamera(client)) {
             return;
         }
 
@@ -132,6 +142,17 @@ public final class FreecamController {
         sanitizePlayerInput(player);
         stopDestroyBlock(client);
         sendStatus(player, true);
+    }
+
+    private static boolean canUsePlayerCamera(Minecraft client) {
+        LocalPlayer player = client.player;
+        return player != null && client.level != null && client.gameMode != null
+            && player.isAlive() && !player.isSleeping() && client.getCameraEntity() == player;
+    }
+
+    public static boolean canControlCamera(Minecraft client) {
+        return client.gui.screen() == null && client.gui.overlay() == null && !client.isPaused()
+            && client.isWindowActive() && client.mouseHandler.isMouseGrabbed();
     }
 
     private static void disable(Minecraft client, boolean notifyPlayer) {
@@ -166,7 +187,6 @@ public final class FreecamController {
     }
 
     private static void tickMovement(Minecraft client) {
-        LocalPlayer player = client.player;
         Options options = client.options;
         EasyFreecamConfig config = EasyFreecamConfigManager.getConfig();
         if (!config.adjustSpeedWithMouseWheel) {
@@ -174,13 +194,9 @@ public final class FreecamController {
             scrollAccumulator = 0.0D;
         }
         previousPosition = position;
-        double horizontalSpeed = player.getAbilities().getFlyingSpeed() * config.horizontalSpeed * speedMultiplier;
-        double verticalSpeed = player.getAbilities().getFlyingSpeed() * config.verticalSpeed * speedMultiplier;
-
-        if (sprintToggled) {
-            horizontalSpeed *= config.sprintMultiplier;
-            verticalSpeed *= config.sprintMultiplier;
-        }
+        double sprint = sprintToggled ? config.sprintMultiplier : 1.0D;
+        double horizontalSpeed = cameraSpeed(config.horizontalSpeed, speedMultiplier, sprint);
+        double verticalSpeed = cameraSpeed(config.verticalSpeed, speedMultiplier, sprint);
 
         double yawRadians = Math.toRadians(yaw);
         Vec3 forward = new Vec3(
@@ -234,6 +250,10 @@ public final class FreecamController {
         position = position.add(cameraVelocity);
     }
 
+    static double cameraSpeed(double configuredSpeed, double scrollMultiplier, double sprintMultiplier) {
+        return BASE_CAMERA_SPEED * configuredSpeed * scrollMultiplier * sprintMultiplier;
+    }
+
     private static void sendStatus(LocalPlayer player, boolean enabled) {
         player.sendOverlayMessage(Component.translatable(
             enabled ? "message.easy-freecam.enabled" : "message.easy-freecam.disabled"
@@ -262,7 +282,7 @@ public final class FreecamController {
 
     public static void handleMouseLook(double deltaX, double deltaY) {
         yaw += (float)deltaX * LOOK_MULTIPLIER;
-        pitch = Mth.clamp(pitch + (float)deltaY * LOOK_MULTIPLIER, -90.0F, 90.0F);
+        pitch = Math.clamp(pitch + (float)deltaY * LOOK_MULTIPLIER, -90.0F, 90.0F);
     }
 
     public static void clearPlayerInput(LocalPlayer player) {
@@ -274,7 +294,7 @@ public final class FreecamController {
             || !EasyFreecamConfigManager.getConfig().adjustSpeedWithMouseWheel
             || client.player == null
             || client.level == null
-            || !client.mouseHandler.isMouseGrabbed()
+            || !canControlCamera(client)
             || client.getWindow().handle() != window) {
             return false;
         }
@@ -291,7 +311,7 @@ public final class FreecamController {
         }
 
         if (steps != 0) {
-            speedMultiplier = Mth.clamp(
+            speedMultiplier = Math.clamp(
                 speedMultiplier * Math.pow(SPEED_MULTIPLIER_STEP, steps),
                 MIN_SPEED_MULTIPLIER,
                 MAX_SPEED_MULTIPLIER
@@ -371,6 +391,12 @@ public final class FreecamController {
 
     public static boolean shouldAllowInventoryActions() {
         return EasyFreecamConfigManager.getConfig().allowInventoryActions;
+    }
+
+    public static boolean isDropOrOffhandSwap(ContainerInput input, int slotId, int mouseButton) {
+        return input == ContainerInput.THROW
+            || (input == ContainerInput.PICKUP && slotId == AbstractContainerMenu.SLOT_CLICKED_OUTSIDE)
+            || (input == ContainerInput.SWAP && mouseButton == OFFHAND_SWAP_BUTTON);
     }
 
     public static boolean isSafeItemUse(Player player, InteractionHand hand) {

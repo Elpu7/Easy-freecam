@@ -1,23 +1,12 @@
 plugins {
     id 'net.fabricmc.fabric-loom' version "${loom_version}"
     id 'maven-publish'
+    id 'jacoco'
 }
 
 def selectedMcProfile = providers.gradleProperty('mc_profile').orNull
-if (selectedMcProfile != null) {
-    if (selectedMcProfile != 'mc26_3') {
-        throw new GradleException('The current Easy Freecam sources require Elib for Minecraft 26.3; use an earlier release to build older Minecraft versions.')
-    }
-    def profileFile = rootProject.file("gradle/version-profiles/${selectedMcProfile}.properties")
-    if (!profileFile.exists()) {
-        throw new GradleException("Unknown mc_profile '${selectedMcProfile}'")
-    }
-
-    def profileProperties = new Properties()
-    profileFile.withInputStream { profileProperties.load(it) }
-    profileProperties.each { key, value ->
-        ext.set(key.toString(), value.toString())
-    }
+if (selectedMcProfile != null && selectedMcProfile != 'mc26_3') {
+    throw new GradleException('This branch builds only Minecraft 26.3.')
 }
 
 version = project.mod_version
@@ -38,6 +27,9 @@ sourceSets {
             rootProject.file('common/src/client/resources'),
             file('src/main/resources')
         ]
+    }
+    test {
+        java.srcDirs += rootProject.file('common/src/test/java')
     }
 }
 
@@ -67,17 +59,39 @@ repositories {
 }
 
 dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.14.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.2'
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
-    def localElib = rootProject.file("../Elib/fabric/build/libs/elib-${project.elib_version}-fabric.jar")
+    def localElib = rootProject.file("../Elib/fabric/build/libs/elib-${rootProject.elibBuildVersion}-fabric.jar")
     implementation localElib.exists()
         ? files(localElib)
-        : "dev.elpu7:elib-fabric:${project.elib_version}"
+        : "dev.elpu7:elib-fabric:${rootProject.elibBuildVersion}"
 
     compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") {
         transitive = false
+    }
+}
+
+jacoco {
+    toolVersion = '0.8.16'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    finalizedBy tasks.named('jacocoTestReport')
+    jacoco {
+        includes = ['dev.elpu7.easyFreecam.*']
+    }
+}
+
+tasks.named('jacocoTestReport') {
+    // The main source set contains Fabric and the shared common sources.
+    reports {
+        html.required = true
+        xml.required = true
     }
 }
 
