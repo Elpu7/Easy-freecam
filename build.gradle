@@ -5,6 +5,12 @@ plugins {
 group = project.maven_group
 version = project.mod_version
 
+// CI may compile and test against the previous public Elib during the release rollout.
+// Gradle resources always use elib_version for the actual loader dependency.
+ext.elibBuildVersion = providers.gradleProperty('usePublishedElibBaseline').isPresent()
+    ? project.elib_published_baseline
+    : project.elib_version
+
 subprojects {
     group = rootProject.maven_group
     version = rootProject.mod_version

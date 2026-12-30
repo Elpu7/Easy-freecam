@@ -17,7 +17,9 @@ public abstract class EntityMixin {
             return;
         }
 
-        FreecamController.handleMouseLook(cursorDeltaX, cursorDeltaY);
+        if (FreecamController.canControlCamera(client)) {
+            FreecamController.handleMouseLook(cursorDeltaX, cursorDeltaY);
+        }
         ci.cancel();
     }
 }

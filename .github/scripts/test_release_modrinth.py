@@ -172,8 +172,8 @@ class ReleaseTest(unittest.TestCase):
         self.env = {
             "RELEASE_MODE": "preview", "RELEASE_FABRIC": "true", "RELEASE_QUILT": "true",
             "RELEASE_NEOFORGE": "false", "RELEASE_MINECRAFT": "26.4.1", "RELEASE_CHANNEL": "release",
-            "RELEASE_CHANGELOG": "Line one\n- Line two", "GITHUB_SHA": SHA, "DEFAULT_BRANCH": "master",
-            "GITHUB_REPOSITORY": "Elpu7/Easy-freecam", "GITHUB_REF": "refs/heads/master",
+            "RELEASE_CHANGELOG": "Line one\n- Line two", "GITHUB_SHA": SHA,
+            "GITHUB_REPOSITORY": "Elpu7/Easy-freecam", "GITHUB_REF": "refs/heads/release/26.4.1",
             "GITHUB_EVENT_NAME": "workflow_dispatch", "MODRINTH_TOKEN": "test-token",
         }
         self.bundle = self.work / "bundle"
@@ -182,7 +182,7 @@ class ReleaseTest(unittest.TestCase):
 
     def make_jar(self, loader):
         target = Path(loader, "build/libs")
-        target.mkdir(parents=True)
+        target.mkdir(parents=True, exist_ok=True)
         filename = f"Easy-freecam-{self.properties['mod_version']}-{loader}.jar"
         paths = {
             "fabric": "fabric/src/main/resources/fabric.mod.json",
@@ -227,7 +227,7 @@ class ReleaseTest(unittest.TestCase):
                                self.server.built_jar(loader))
 
     def test_preview_reads_public_state_without_using_token(self):
-        self.env["GITHUB_REF"] = "refs/heads/example"
+        self.env["GITHUB_REF"] = "refs/heads/master"
         status, output = self.run_phase("prepare")
         self.assertEqual(status, 0, output)
         for value in (SHA, "Easy Freecam", "26.4.1", "Line two", "Fabric API", "Mod Menu",
@@ -244,11 +244,34 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("requires publish mode", output)
         self.assertEqual(self.server.requests, [])
 
-    def test_rejects_empty_selection_and_nondefault_publish(self):
+    def test_rejects_empty_selection_and_unapproved_publish(self):
         self.env.update(RELEASE_FABRIC="false", RELEASE_QUILT="false")
         self.assertIn("Select at least one loader", self.run_phase("check")[1])
-        self.env.update(RELEASE_FABRIC="true", RELEASE_MODE="publish", GITHUB_REF="refs/heads/feature")
-        self.assertIn("default branch", self.run_phase("check")[1])
+        self.env.update(RELEASE_FABRIC="true", RELEASE_MODE="publish")
+        for ref in ("refs/heads/master", "refs/heads/feature", "refs/tags/release/26.4.1",
+                    "refs/heads/release/26.5", "refs/heads/Release/26.4.1"):
+            with self.subTest(ref=ref):
+                self.env["GITHUB_REF"] = ref
+                self.assertIn("approved release branch", self.run_phase("check")[1])
+        self.assertEqual(self.server.requests, [])
+
+    def test_publish_checks_branch_build_input_and_version_suffix(self):
+        for minecraft in ("26.3", "26.4", "26.4.1"):
+            with self.subTest(minecraft=minecraft):
+                env = dict(self.env, RELEASE_MODE="publish", RELEASE_MINECRAFT=minecraft,
+                           GITHUB_REF=f"refs/heads/release/{minecraft}")
+                props = dict(self.properties, minecraft_version=minecraft, mod_version=f"1.0+{minecraft}")
+                self.assertEqual(release.Release.from_env(env, props).minecraft, minecraft)
+                for bad_env, bad_props in (
+                    (dict(env, RELEASE_MINECRAFT="26.5"), props),
+                    (env, dict(props, minecraft_version="26.5")),
+                    (env, dict(props, mod_version="1.0+26.5")),
+                ):
+                    with self.assertRaisesRegex(ValueError, "Release branch requires Minecraft"):
+                        release.Release.from_env(bad_env, bad_props)
+                for key, value in (("GITHUB_EVENT_NAME", "push"), ("GITHUB_REPOSITORY", "fork/repo")):
+                    with self.assertRaisesRegex(ValueError, "approved release branch"):
+                        release.Release.from_env(dict(env, **{key: value}), props)
         self.assertEqual(self.server.requests, [])
 
     def test_missing_maven_blocks_all_uploads(self):
@@ -296,7 +319,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse(self.server.posts)
 
     def test_unknown_game_version_and_missing_required_dependency(self):
-        self.env["RELEASE_MINECRAFT"] = "26.4.99"
+        self.env.update(RELEASE_MINECRAFT="26.4.99", GITHUB_REF="refs/heads/master")
         self.server.fabric_available = False
         status, output = self.run_phase("prepare")
         self.assertEqual(status, 1)
@@ -304,8 +327,17 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("No listed Fabric API release", output)
 
     def test_neoforge_uses_declared_version_and_requires_only_elib(self):
-        self.env.update(RELEASE_MINECRAFT="26.4", RELEASE_FABRIC="false",
+        self.env.update(RELEASE_MINECRAFT="26.4", GITHUB_REF="refs/heads/release/26.4",
+                        RELEASE_FABRIC="false",
                         RELEASE_QUILT="false", RELEASE_NEOFORGE="true")
+        path = Path("gradle.properties")
+        path.write_text(path.read_text().replace("minecraft_version=26.4.1", "minecraft_version=26.4")
+                        .replace("minecraft_dependency=~26.4.1", "minecraft_dependency=~26.4")
+                        .replace(f"mod_version={self.properties['mod_version']}",
+                                 f"mod_version={self.properties['mod_version'].removesuffix('.1')}"))
+        self.properties = read_properties()
+        next(Path("neoforge/build/libs").glob("*.jar")).unlink()
+        self.make_jar("neoforge")
         self.prepare()
         status, output = self.run_phase("publish")
         self.assertEqual(status, 0, output)

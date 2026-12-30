@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
+      attest_ref: ${{ steps.metadata.outputs.attest_ref }}
       fabric_jar: ${{ steps.fabric_jar.outputs.artifact-id }}
       quilt_jar: ${{ steps.quilt_jar.outputs.artifact-id }}
       neoforge_jar: ${{ steps.neoforge_jar.outputs.artifact-id }}
@@ -73,9 +74,15 @@ jobs:
           write_metadata archive_base_name "$archive_base_name"
           write_metadata gradle_version "$gradle_version"
 
+          case "$GITHUB_REF" in
+            refs/heads/master|refs/heads/release/26.4.1|refs/heads/release/26.4|refs/heads/release/26.3)
+              printf 'attest_ref=true\n' >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
       - name: Build all loaders and run tests
         id: build
-        run: ./gradlew build --no-daemon --stacktrace
+        run: ./gradlew build --no-daemon --stacktrace -PusePublishedElibBaseline
 
       - name: Validate installable JARs
         id: jars
@@ -207,7 +214,7 @@ jobs:
   attest:
     name: Attest validated CI JARs
     needs: [build, actionlint]
-    if: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    if: ${{ github.event_name == 'push' && github.repository == 'Elpu7/Easy-freecam' && needs.build.outputs.attest_ref == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

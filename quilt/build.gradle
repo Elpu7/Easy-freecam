@@ -9,7 +9,7 @@ base {
     archivesName = rootProject.archives_base_name
 }
 
-def localElibJar = rootProject.file("../Elib/quilt/build/libs/elib-${project.elib_version}-quilt.jar")
+def localElibJar = rootProject.file("../Elib/quilt/build/libs/elib-${rootProject.elibBuildVersion}-quilt.jar")
 
 sourceSets {
     main {
@@ -61,7 +61,7 @@ dependencies {
 
     implementation localElibJar.exists()
         ? files(localElibJar)
-        : "dev.elpu7:elib-quilt:${project.elib_version}"
+        : "dev.elpu7:elib-quilt:${rootProject.elibBuildVersion}"
 
     // Fabric Loom does not read Quilt Loader's installer metadata. Mirror the
     // libraries declared by Quilt Loader 0.30.1 for development runs only.

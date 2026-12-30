@@ -45,7 +45,6 @@ permissions:
   contents: read
 
 env:
-  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
   RELEASE_MODE: ${{ inputs.mode }}
   RELEASE_FABRIC: ${{ inputs.fabric }}
   RELEASE_NEOFORGE: ${{ inputs.neoforge }}
@@ -91,7 +90,12 @@ jobs:
           add-job-summary: never
 
       - name: Build all loaders and run tests
-        run: ./gradlew build --no-daemon --stacktrace
+        run: |
+          gradle_args=(build --no-daemon --stacktrace)
+          if [[ "$RELEASE_MODE" == preview ]]; then
+            gradle_args+=(-PusePublishedElibBaseline)
+          fi
+          ./gradlew "${gradle_args[@]}"
 
       - name: Validate selected JARs and write release preview
         run: python3 .github/scripts/release_modrinth.py prepare --bundle "$RUNNER_TEMP/easy-freecam-release"
@@ -110,7 +114,7 @@ jobs:
   attest:
     name: Attest validated Modrinth JARs
     needs: prepare
-    if: ${{ inputs.mode == 'publish' && github.repository == 'Elpu7/Easy-freecam' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    if: ${{ inputs.mode == 'publish' && github.repository == 'Elpu7/Easy-freecam' && contains(fromJSON('["refs/heads/release/26.4.1","refs/heads/release/26.4","refs/heads/release/26.3"]'), github.ref) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -133,7 +137,7 @@ jobs:
   publish:
     name: Publish Easy Freecam to Modrinth
     needs: [prepare, attest]
-    if: ${{ inputs.mode == 'publish' && github.repository == 'Elpu7/Easy-freecam' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    if: ${{ inputs.mode == 'publish' && github.repository == 'Elpu7/Easy-freecam' && contains(fromJSON('["refs/heads/release/26.4.1","refs/heads/release/26.4","refs/heads/release/26.3"]'), github.ref) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

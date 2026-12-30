@@ -62,10 +62,10 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
-    def localElib = rootProject.file("../Elib/fabric/build/libs/elib-${project.elib_version}-fabric.jar")
+    def localElib = rootProject.file("../Elib/fabric/build/libs/elib-${rootProject.elibBuildVersion}-fabric.jar")
     implementation localElib.exists()
         ? files(localElib)
-        : "dev.elpu7:elib-fabric:${project.elib_version}"
+        : "dev.elpu7:elib-fabric:${rootProject.elibBuildVersion}"
 
     compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") {
         transitive = false

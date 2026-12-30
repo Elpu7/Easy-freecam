@@ -29,6 +29,11 @@ PROJECT_NAME = "Easy Freecam"
 DEPENDENCY_PROJECTS = {"elib": ELIB_ID, "fabric-api": FABRIC_API_ID}
 DEPENDENCY_NAMES = {ELIB_ID: "Elib", FABRIC_API_ID: "Fabric API", MOD_MENU_ID: "Mod Menu"}
 BUILTIN_DEPENDENCIES = {"minecraft", "java", "fabricloader", "quilt_loader", "neoforge"}
+RELEASE_BRANCHES = {
+    "refs/heads/release/26.4.1": "26.4.1",
+    "refs/heads/release/26.4": "26.4",
+    "refs/heads/release/26.3": "26.3",
+}
 CHECK_ERRORS = (ValueError, OSError, TypeError, KeyError, AttributeError, BadZipFile,
                 RuntimeError, ET.ParseError)
 
@@ -49,13 +54,22 @@ class Release:
         mode = env["RELEASE_MODE"]
         if mode not in ("preview", "publish"):
             raise ValueError("Select preview or publish")
+        branch_version = RELEASE_BRANCHES.get(env.get("GITHUB_REF"))
         if mode == "publish" and (
             env.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
             or env.get("GITHUB_REPOSITORY", "").lower() != REPOSITORY.lower()
-            or not env.get("DEFAULT_BRANCH")
-            or env.get("GITHUB_REF") != f"refs/heads/{env['DEFAULT_BRANCH']}"
+            or branch_version is None
         ):
-            raise ValueError(f"Publishing requires a manual run on the {REPOSITORY} default branch")
+            raise ValueError(f"Publishing requires a manual run on an approved release branch of {REPOSITORY}")
+        if branch_version is not None and (
+            properties["minecraft_version"] != branch_version
+            or env["RELEASE_MINECRAFT"] != branch_version
+            or not properties["mod_version"].endswith("+" + branch_version)
+        ):
+            raise ValueError(
+                f"Release branch requires Minecraft {branch_version} in the build and release inputs "
+                f"and mod version suffix +{branch_version}"
+            )
         loaders = tuple(loader for loader in METADATA if env.get(f"RELEASE_{loader.upper()}") == "true")
         if not loaders:
             raise ValueError("Select at least one loader")
