@@ -367,6 +367,33 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.run_phase("publish")[0], 0)
         self.assertEqual(self.server.posts, ["fabric", "quilt"])
 
+    def test_manual_changelog_is_preserved_in_preview_and_partial_rerun(self):
+        manual = self.add_release("fabric", changelog="Added later in the Modrinth editor.")
+        for changelog in ("", " \t\r\n"):
+            with self.subTest(changelog=changelog):
+                self.env["RELEASE_CHANGELOG"] = changelog
+                status, output = self.run_phase("prepare")
+                self.assertEqual(status, 0, output)
+                self.assertIn("Already published", output)
+                self.assertIn("Managed manually in Modrinth.", output)
+        self.prepare()
+        status, output = self.run_phase("publish")
+        self.assertEqual(status, 0, output)
+        self.assertIn("Already published", output)
+        self.assertEqual(self.server.posts, ["quilt"])
+        self.assertEqual(manual["changelog"], "Added later in the Modrinth editor.")
+        self.assertEqual(self.server.versions[-1]["changelog"], "")
+
+    def test_explicit_changelog_conflict_blocks_publish(self):
+        self.prepare()
+        supplied = self.env["RELEASE_CHANGELOG"]
+        existing = self.add_release("quilt", changelog=supplied + " ")
+        status, output = self.run_phase("publish")
+        self.assertEqual(status, 1)
+        self.assertIn("conflicts on changelog", output)
+        self.assertEqual(existing["changelog"], supplied + " ")
+        self.assertEqual(self.server.posts, [])
+
     def test_conflict_for_later_loader_blocks_first_post(self):
         self.prepare()
         self.add_release("quilt", version_type="beta")
@@ -376,7 +403,8 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.server.posts, [])
 
     def test_wrong_jar_or_multiple_existing_versions_fail(self):
-        version = self.add_release("fabric")
+        self.env["RELEASE_CHANGELOG"] = ""
+        version = self.add_release("fabric", changelog="Edited in Modrinth.")
         version["files"][0]["hashes"]["sha512"] = "different"
         self.assertIn("JAR differs", self.run_phase("prepare")[1])
         self.add_release("fabric")

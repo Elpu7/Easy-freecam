@@ -37,7 +37,7 @@ on:
         default: release
         required: true
       changelog:
-        description: Changelog for Modrinth
+        description: Changelog for Modrinth (leave blank to manage it manually)
         type: string
         default: ''
 
